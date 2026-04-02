@@ -98,6 +98,123 @@ export const exportTenMillionExcel = async (req, resp) => {
     }
 }
 
+// export const importenmillenExcel = async (req, res) => {
+//   try {
+//     if (!req.file) {
+//       return res.status(400).json({
+//         message: "Please upload excel file with field name 'file'"
+//       });
+//     }
+
+//     const workbook = new ExcelJS.stream.xlsx.WorkbookReader(req.file.path); //This reads Excel row by row
+
+//     let students = [];
+//     let std1 = [];
+//     let std2 = [];
+//     let std3 = [];
+
+//     const BATCH_SIZE = 5000; //Insert every 5000 rows to prevent memory overflow beter performance
+//     const LIMIT = 1000000; 
+//     let totalProcessed = 0;
+
+//     // clear collections before import new data
+//     await Student.deleteMany({});
+//     await Standard1.deleteMany({});
+//     await Standard2.deleteMany({});
+//     await Standard3.deleteMany({});
+
+//     // Loop Excel sheets read excel sheet and row 
+//     for await (const worksheetReader of workbook) {  // read sheet by sheet
+//       for await (const row of worksheetReader) { //Read row by row 
+
+//         // skip header because colume header is not data
+//         if (row.number === 1) continue;
+
+//         // stop after 1 million
+//         if (totalProcessed >= LIMIT) break;
+
+//         const values = row.values; // read row value
+
+//         const id = Number(values[1]);
+//         const name = values[2];
+//         const sub1 = Number(values[3]);
+//         const sub2 = Number(values[4]);
+//         const sub3 = Number(values[5]);
+//         const standard = Number(values[6]);
+
+//         students.push({
+//           id,
+//           name,
+//           standard
+//         });
+
+//         const marks = {
+//           studentId: id,
+//           sub1,
+//           sub2,
+//           sub3
+//         };
+
+//         // Split by standard
+//         if (standard === 1) std1.push(marks);
+//         else if (standard === 2) std2.push(marks);
+//         else if (standard === 3) std3.push(marks);
+
+//         totalProcessed++; //Counts total rows imported.
+
+//         if (totalProcessed % 100000 === 0) {
+//           console.log(`Processed ${totalProcessed}`);
+//         }
+
+//         // batch insert
+//         if (students.length >= BATCH_SIZE) {
+//           await Student.insertMany(students);
+//           students = [];
+//         }
+
+//         if (std1.length >= BATCH_SIZE) {
+//           await Standard1.insertMany(std1);
+//           std1 = [];
+//         }
+
+//         if (std2.length >= BATCH_SIZE) {
+//           await Standard2.insertMany(std2);
+//           std2 = [];
+//         }
+
+//         if (std3.length >= BATCH_SIZE) {
+//           await Standard3.insertMany(std3);
+//           std3 = [];
+//         }
+//       }
+
+//       if (totalProcessed >= LIMIT) break;
+//     }
+
+//     // insert remaining 
+//     if (students.length) await Student.insertMany(students);
+//     if (std1.length) await Standard1.insertMany(std1);
+//     if (std2.length) await Standard2.insertMany(std2);
+//     if (std3.length) await Standard3.insertMany(std3);
+
+//     fs.unlinkSync(req.file.path); // delete uploaded file
+
+//     res.json({
+//       message: "1 Million Excel imported successfully",
+//       totalInserted: totalProcessed
+//     });
+
+//   } catch (error) {
+//     console.log("IMPORT ERROR:", error);
+//     res.status(500).json({
+//       message: "Error importing excel",
+//       error: error.message
+//     });
+//   }
+// };
+
+
+
 export const importenmillenExcel = async (req, res) => {
   try {
     if (!req.file) {
@@ -106,34 +223,32 @@ export const importenmillenExcel = async (req, res) => {
       });
     }
 
-    const workbook = new ExcelJS.stream.xlsx.WorkbookReader(req.file.path); //This reads Excel row by row
+    const workbook = new ExcelJS.stream.xlsx.WorkbookReader(req.file.path);
 
     let students = [];
     let std1 = [];
     let std2 = [];
     let std3 = [];
 
-    const BATCH_SIZE = 5000; //Insert every 5000 rows to prevent memory overflow beter performance
+    const BATCH_SIZE = 5000;
     const LIMIT = 1000000;
     let totalProcessed = 0;
+    let invalidRows = 0; // validation counter
 
-    // clear collections
     await Student.deleteMany({});
     await Standard1.deleteMany({});
     await Standard2.deleteMany({});
     await Standard3.deleteMany({});
 
-    // Loop Excel sheets
-    for await (const worksheetReader of workbook) { 
-      for await (const row of worksheetReader) { //Read row by row
+    for await (const worksheetReader of workbook) {
+      for await (const row of worksheetReader) {
 
-        // skip header because colume header is not data
+        // skip header
         if (row.number === 1) continue;
 
-        // stop after 1 million
         if (totalProcessed >= LIMIT) break;
 
-        const values = row.values; // read row value
+        const values = row.values;
 
         const id = Number(values[1]);
         const name = values[2];
@@ -141,6 +256,23 @@ export const importenmillenExcel = async (req, res) => {
         const sub2 = Number(values[4]);
         const sub3 = Number(values[5]);
         const standard = Number(values[6]);
+
+        //  VALIDATION ADDED
+        if (
+          !id ||
+          !name ||
+          isNaN(sub1) ||
+          isNaN(sub2) ||
+          isNaN(sub3) ||
+          sub1 < 0 || sub1 > 100 ||
+          sub2 < 0 || sub2 > 100 ||
+          sub3 < 0 || sub3 > 100 ||
+          ![1, 2, 3].includes(standard)
+        ) {
+          console.log(`Skipping invalid row ${row.number}`);
+          invalidRows++;
+          continue;
+        }
 
         students.push({
           id,
@@ -155,7 +287,6 @@ export const importenmillenExcel = async (req, res) => {
           sub3
         };
 
-        // Split by standard
         if (standard === 1) std1.push(marks);
         else if (standard === 2) std2.push(marks);
         else if (standard === 3) std3.push(marks);
@@ -197,11 +328,12 @@ export const importenmillenExcel = async (req, res) => {
     if (std2.length) await Standard2.insertMany(std2);
     if (std3.length) await Standard3.insertMany(std3);
 
-    fs.unlinkSync(req.file.path); // delete uploaded file
+    fs.unlinkSync(req.file.path);
 
     res.json({
       message: "1 Million Excel imported successfully",
-      totalInserted: totalProcessed
+      totalInserted: totalProcessed,
+      invalidRows
     });
 
   } catch (error) {
@@ -212,5 +344,3 @@ export const importenmillenExcel = async (req, res) => {
     });
   }
 };
-
-// striming excel  
